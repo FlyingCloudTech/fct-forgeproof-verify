@@ -1,0 +1,15 @@
+name: FCT-ForgeProof Verify
+description: Verify a file against a signed ForgeProof receipt and pinned key.
+inputs:
+  file:
+    description: File inside GITHUB_WORKSPACE.
+    required: true
+  receipt-id:
+    description: Numeric receipt ID.
+    required: true
+  signer-spki-sha256:
+    description: Trusted lowercase hex SHA-256 of the signer's SPKI DER.
+    required: true
+runs:
+  using: node24
+  main: verify.mjs

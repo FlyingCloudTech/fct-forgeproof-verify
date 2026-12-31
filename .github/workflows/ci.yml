@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node --test verify.test.mjs
+
+  # Manual only: requires the published first-proof page.
+  integration:
+    if: github.event_name == 'workflow_dispatch'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Extract release 1017 sample
+        env:
+          PROOF_URL: https://forgeproof.flyingcloudtech.com/first-proof.html
+          EXPECTED_SHA256: 210cf21158aeb3858604994fa54deb412ddd526b620346aaea23d1d539ffc95c
+        run: |
+          node --input-type=module <<'JS'
+          import { createHash } from 'node:crypto';
+          import { writeFileSync } from 'node:fs';
+          const res = await fetch(process.env.PROOF_URL, {
+            redirect: 'error',
+            signal: AbortSignal.timeout(30000),
+          });
+          if (!res.ok) throw new Error(`Proof page returned HTTP ${res.status}`);
+          const html = await res.text();
+          const pattern = /<script\b[^>]*\sid\s*=\s*["']?bytes["']?(?=[\s>])[^>]*>([^<]*)<\/script\s*>/gi;
+          const found = Array.from(html.matchAll(pattern));
+          if (found.length !== 1) throw new Error('Expected one script with id=bytes');
+          const b64 = found[0][1].replace(/\s/g, '');
+          if (b64.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) {
+            throw new Error('Invalid base64 sample');
+          }
+          const bytes = Buffer.from(b64, 'base64');
+          const hash = createHash('sha256').update(bytes).digest('hex');
+          if (hash !== process.env.EXPECTED_SHA256) throw new Error(`SHA-256 mismatch: ${hash}`);
+          writeFileSync('sample.gz', bytes);
+          JS
+      - name: Verify receipt and signer pin
+        uses: ./
+        with:
+          file: sample.gz
+          receipt-id: '1017'
+          signer-spki-sha256: 38dd16a7f4357a1a90f6d645c9b1a6c22d92f5627d78ee6ccd668c76ac4ff089
